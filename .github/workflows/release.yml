@@ -9,7 +9,7 @@ on:
 
 jobs:
   publish:
-    runs-on: peak-ubuntu-24.04-4
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write
