@@ -134,6 +134,14 @@ interface FakeTool {
 interface Harness {
   ctx: V2Context;
   runtime: V2Runtime;
+  memoryClient: {
+    addMemory: (
+      content: string,
+      containerTag: string,
+      metadata?: Record<string, unknown>,
+      options?: { customId?: string },
+    ) => Promise<{ success: boolean; id?: string; error?: string }>;
+  };
   tools: Map<string, FakeTool>;
   hooks: Record<string, (event: unknown) => Promise<void> | void>;
   queries: string[];
@@ -294,6 +302,7 @@ function harness(
   return {
     ctx: ctx as unknown as V2Context,
     runtime,
+    memoryClient,
     tools,
     hooks,
     queries,
@@ -613,6 +622,113 @@ describe("OpenCode 2 runtime", () => {
     expect(h.sessions).toHaveLength(1);
     expect(h.sessions[0]?.raw).toContain("question");
     h.runtime.cleanup();
+  });
+
+  async function queueEndOnlyCapture(sessionID = "v5-cleanup") {
+    const h = harness({ captureEveryNTurns: 0 }, "v5");
+    await h.runtime.register();
+    h.transcript = [user("u1", "question"), assistant("a1", "answer")];
+    await h.runtime.handleEvent({
+      type: "session.execution.succeeded",
+      data: { sessionID },
+    });
+    return h;
+  }
+
+  test("v5 cleanup flushes cached snapshot once when session context throws", async () => {
+    const h = await queueEndOnlyCapture();
+    await h.runtime.idle();
+    expect(h.sessions).toHaveLength(0);
+
+    h.ctx.session.context = async () => {
+      throw new Error("session not found");
+    };
+    h.runtime.cleanup();
+    h.runtime.cleanup();
+    await h.runtime.idle();
+
+    expect(h.sessions).toHaveLength(1);
+    expect(h.sessions[0]?.raw).toContain("answer");
+    expect(h.runtime.trackedSessionCount).toBe(0);
+  });
+
+  test("v5 cleanup keeps cached snapshot when terminal context read returns empty", async () => {
+    const h = await queueEndOnlyCapture();
+    await h.runtime.idle();
+
+    h.transcript = [];
+    h.runtime.cleanup();
+    await h.runtime.idle();
+
+    expect(h.sessions).toHaveLength(1);
+    expect(h.sessions[0]?.raw).toContain("answer");
+    expect(h.runtime.trackedSessionCount).toBe(0);
+  });
+
+  test("v5 cleanup flushes an in-flight first capture without leaking state", async () => {
+    const h = await queueEndOnlyCapture();
+    h.runtime.cleanup();
+    await h.runtime.idle();
+
+    expect(h.sessions).toHaveLength(1);
+    expect(h.runtime.trackedSessionCount).toBe(0);
+  });
+
+  test("non-terminal empty transcript does not reuse stale snapshot during compaction", async () => {
+    const h = await queueEndOnlyCapture("v5-compaction-empty");
+    await h.runtime.idle();
+
+    h.transcript = [];
+    await h.runtime.handleCompaction({
+      sessionID: "v5-compaction-empty",
+      system: [],
+    });
+    await h.runtime.idle();
+
+    expect(h.sessions).toHaveLength(0);
+    h.runtime.cleanup();
+    await h.runtime.idle();
+  });
+
+  test("cleanup with a pending summary does not re-capture an already deleted legacy session", async () => {
+    const h = harness({ captureEveryNTurns: 0 }, "legacy");
+    await h.runtime.register();
+    h.transcript = [user("u1", "question"), assistant("a1", "answer")];
+
+    const origAddMemory = h.memoryClient.addMemory;
+    let failSummary = true;
+    h.memoryClient.addMemory = async (content, tag, metadata, options) => {
+      if (failSummary) {
+        failSummary = false;
+        return { success: false, error: "temporary error" };
+      }
+      return origAddMemory(content, tag, metadata, options);
+    };
+
+    const summaryText = "S".repeat(120);
+    await h.runtime.handleEvent({
+      id: "sum-1",
+      type: "session.compaction.ended",
+      data: { sessionID: "legacy-del", text: summaryText },
+    });
+    await h.runtime.handleEvent({
+      type: "session.deleted",
+      data: { sessionID: "legacy-del" },
+    });
+    expect(h.writes).toHaveLength(1);
+    expect(h.runtime.trackedSessionCount).toBe(0);
+
+    const realNow = Date.now;
+    Date.now = () => realNow() + 60_000;
+    try {
+      await h.runtime.handleEvent({ type: "global.disposed" });
+    } finally {
+      Date.now = realNow;
+    }
+
+    expect(h.writes).toHaveLength(1);
+    expect(h.adds).toHaveLength(1);
+    expect(h.runtime.trackedSessionCount).toBe(0);
   });
 
   test("reports tool-driven recall activity", async () => {
