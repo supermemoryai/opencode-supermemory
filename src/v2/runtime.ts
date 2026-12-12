@@ -777,16 +777,8 @@ export class V2Runtime {
 
       case "session.deleted": {
         if (!sessionID) return;
-        const state = this.#states.get(sessionID);
         this.#recall.delete(sessionID);
-        if (!state) {
-          this.#scope.forget(sessionID);
-          return;
-        }
-        await this.#runCaptureExclusive(sessionID, () =>
-          this.#captureSessionEnd(sessionID),
-        );
-        this.#states.delete(sessionID);
+        await this.#flushSession(sessionID);
         this.#scope.forget(sessionID);
         return;
       }
@@ -817,7 +809,6 @@ export class V2Runtime {
 
       case "global.disposed": {
         await this.#flushAll();
-        this.#states.clear();
         this.#recall.clear();
         return;
       }
@@ -842,7 +833,6 @@ export class V2Runtime {
     void this.#flushAll(true).catch((error) => {
       this.#deps.logger("v2 cleanup capture failed", { error: String(error) });
     });
-    this.#states.clear();
     this.#recall.clear();
 
     for (const registration of this.#registrations.splice(0)) {
@@ -1186,7 +1176,7 @@ export class V2Runtime {
   async #captureSessionEnd(sessionID: string): Promise<void> {
     if (await this.#scope.skipReason(sessionID)) return;
     if (this.#deps.apiVersion() === "v5") {
-      await this.#captureSession(sessionID);
+      await this.#captureSession(sessionID, undefined, true);
       return;
     }
     const state = this.#state(sessionID);
@@ -1208,6 +1198,7 @@ export class V2Runtime {
 
   async #readSession(
     sessionID: string,
+    terminal = false,
   ): Promise<{ tags: ResolvedTags; messages: unknown[] } | undefined> {
     const state = this.#state(sessionID);
 
@@ -1224,7 +1215,11 @@ export class V2Runtime {
 
     try {
       const context = (await this.#ctx.session.context({ sessionID })) as unknown;
-      state.messages = Array.isArray(context) ? context : [];
+      const next = Array.isArray(context) ? context : [];
+      // Preserve the last cached snapshot on terminal flush if the final read returns empty.
+      if (!terminal || next.length > 0 || !state.messages) {
+        state.messages = next;
+      }
     } catch (error) {
       this.#deps.logger(
         state.messages
@@ -1237,8 +1232,12 @@ export class V2Runtime {
     return { tags, messages: state.messages };
   }
 
-  async #captureSession(sessionID: string, everyNTurns?: number): Promise<void> {
-    const session = await this.#readSession(sessionID);
+  async #captureSession(
+    sessionID: string,
+    everyNTurns?: number,
+    terminal = false,
+  ): Promise<void> {
+    const session = await this.#readSession(sessionID, terminal);
     if (!session) return;
     const { tags, messages } = session;
 
@@ -1256,21 +1255,39 @@ export class V2Runtime {
     });
   }
 
+  #flushSession(sessionID: string): Promise<void> {
+    return this.#runCaptureExclusive(sessionID, async () => {
+      if (!this.#states.has(sessionID)) return;
+      try {
+        await this.#captureSessionEnd(sessionID);
+      } finally {
+        this.#states.delete(sessionID);
+      }
+    });
+  }
+
   async #flushAll(allowInactive = false): Promise<void> {
-    const sessions = [...this.#states.keys()];
+    const sessions = new Set([
+      ...this.#states.keys(),
+      ...this.#captureInFlight.keys(),
+    ]);
     const pending = new Set(
       [...this.#pendingSummaries.values()].map((item) => item.sessionID),
     );
-    await Promise.all([
-      ...sessions.map((sessionID) =>
-        this.#runCaptureExclusive(sessionID, () =>
-          this.#captureSessionEnd(sessionID),
+    try {
+      await Promise.all([
+        ...[...sessions].map((sessionID) => this.#flushSession(sessionID)),
+        ...[...pending].map((sessionID) =>
+          this.#retryPendingSummaries(sessionID, allowInactive),
         ),
-      ),
-      ...[...pending].map((sessionID) =>
-        this.#retryPendingSummaries(sessionID, allowInactive),
-      ),
-    ]);
+      ]);
+    } finally {
+      for (const sessionID of pending) {
+        if (!this.#captureInFlight.has(sessionID)) {
+          this.#states.delete(sessionID);
+        }
+      }
+    }
   }
 
   async #runCaptureExclusive(
