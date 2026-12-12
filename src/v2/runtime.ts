@@ -46,7 +46,7 @@ import {
   type SupermemoryToolArgs,
 } from "../services/memory-tool.js";
 import { RECALL_PERMISSION } from "../services/opencode-permissions.js";
-import { isFullyPrivate, stripPrivateContent } from "../services/privacy.js";
+import { isFullyPrivate, redactCapturedContent } from "../services/privacy.js";
 import {
   buildDirectRecallResult,
   buildRecallDirective,
@@ -320,7 +320,7 @@ export function applyInjection(
 
 function sanitizeCaptureText(text: string): string {
   if (!text || isFullyPrivate(text)) return "";
-  return stripPrivateContent(text).trim();
+  return redactCapturedContent(text).trim();
 }
 
 function isFinalAssistant(message: TranscriptMessage): boolean {
@@ -1325,7 +1325,7 @@ export class V2Runtime {
       this.#summaryInFlight.add(summary.customId);
       try {
         const result = await this.#deps.memoryClient.addMemory(
-          `[Session Summary]\n${summary.text}`,
+          `[Session Summary]\n${redactCapturedContent(summary.text)}`,
           tags.canonical,
           {
             type: "conversation",

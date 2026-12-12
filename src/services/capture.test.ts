@@ -120,6 +120,12 @@ describe("automatic conversation capture", () => {
       role: "user",
       content: "token [REDACTED]",
     });
+
+    const withSecret = buildCaptureTurns([
+      user("user-4", "run with OPENAI_API_KEY=sk-proj-9f8e7d6c5b4a3210fedcba9876543210"),
+      assistant("assistant-4", "done"),
+    ]);
+    expect(withSecret[0]?.messages[0]?.content).toBe("run with OPENAI_API_KEY=[REDACTED:credential]");
   });
 
   test("captures on the third idle and flushes the final remainder once", async () => {
