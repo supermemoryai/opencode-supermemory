@@ -199,6 +199,21 @@ function withoutPrivateTurns(messages: readonly unknown[]): unknown[] {
   });
 }
 
+function withoutSyntheticParts(message: unknown): unknown {
+  if (!message || typeof message !== "object" || Array.isArray(message)) {
+    return message;
+  }
+  const record = message as Record<string, unknown>;
+  if (!Array.isArray(record.parts)) return message;
+  const parts = record.parts.filter(
+    (part) =>
+      !part ||
+      typeof part !== "object" ||
+      (part as TranscriptPart).synthetic !== true,
+  );
+  return parts.length === record.parts.length ? message : { ...record, parts };
+}
+
 function redactPrivate(_key: string, value: unknown): unknown {
   return typeof value === "string" ? stripPrivateContent(value) : value;
 }
@@ -238,7 +253,7 @@ export function buildSessionDelta(
 
   const added = messages.slice(offset);
   const raw = `${added
-    .map((message) => JSON.stringify(message, redactPrivate))
+    .map((message) => JSON.stringify(withoutSyntheticParts(message), redactPrivate))
     .join("\n")}\n`;
   const count = messages.length;
   const headHash = hashPrefix(ids, count);

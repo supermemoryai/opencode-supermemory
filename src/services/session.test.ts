@@ -109,6 +109,65 @@ test("private blocks are stripped and fully private turns never leave the machin
   expect(readCursor("s5", "ns_test").count).toBe(2);
 });
 
+test("synthetic parts are excluded from v5 transcripts without shifting cursors or touching tool inputs", async () => {
+  const sent: Sent[] = [];
+  const writer = recordingWriter(sent);
+  const userPart = { type: "text", text: "deploy question" };
+  const injectedContext = {
+    id: "prt_supermemory-context-1",
+    type: "text",
+    text: "[SUPERMEMORY] profile context",
+    synthetic: true,
+  };
+  const injectedRecall = {
+    id: "prt_supermemory-direct-recall-1",
+    type: "text",
+    text: "[SUPERMEMORY] recalled fact",
+    synthetic: true,
+    metadata: { supermemory: { activity: "recalled", count: 1, tokens: 10 } },
+  };
+  const toolPart = {
+    type: "tool",
+    tool: "read",
+    state: {
+      input: { content: [{ synthetic: true, source: "fixture" }] },
+    },
+  };
+  const first = [
+    Object.freeze({
+      info: { id: "m1", role: "user" },
+      parts: Object.freeze([injectedContext, userPart, injectedRecall, toolPart]),
+    }),
+    {
+      info: { id: "m2", role: "user" },
+      parts: [{ id: "prt_compaction", type: "text", text: "compaction prompt", synthetic: true }],
+    },
+  ];
+
+  expect(await capture("s6", first, writer)).toBe(true);
+  const records = sent[0]!.raw
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  expect(records).toEqual([
+    { info: { id: "m1", role: "user" }, parts: [userPart, toolPart] },
+    { info: { id: "m2", role: "user" }, parts: [] },
+  ]);
+  expect(first[1]?.parts).toHaveLength(1);
+  expect(readCursor("s6", "ns_test").count).toBe(2);
+
+  const reply = {
+    info: { id: "m3", role: "assistant", finish: "stop" },
+    parts: [{ type: "text", text: "answer" }],
+  };
+  expect(await capture("s6", [...first, reply], writer)).toBe(true);
+  expect(sent).toHaveLength(2);
+  expect(sent[1]?.offset).toBe(2);
+  expect(sent[1]?.generation).toBe(0);
+  expect(sent[1]?.raw).toBe(`${JSON.stringify(reply)}\n`);
+  expect(readCursor("s6", "ns_test").count).toBe(3);
+});
+
 test("process.exit waits for an in-flight capture to finish", () => {
   const sessionModule = join(import.meta.dir, "session.ts");
   const script = `
