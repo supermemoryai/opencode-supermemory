@@ -7,7 +7,7 @@ import { supermemoryClient } from "./client.js";
 import { AGENT_ENTITY_CONTEXT } from "./entity-context.js";
 import { OpeningPromptIndex } from "./local-dedupe.js";
 import { log } from "./logger.js";
-import { isFullyPrivate, stripPrivateContent } from "./privacy.js";
+import { isFullyPrivate, redactCapturedContent } from "./privacy.js";
 import {
   captureSession,
   holdExitUntilSettled,
@@ -109,7 +109,7 @@ function extractText(parts: Part[] | undefined): string {
     .trim();
 
   if (!text || isFullyPrivate(text)) return "";
-  return stripPrivateContent(text).trim();
+  return redactCapturedContent(text).trim();
 }
 
 function isFinalAssistantMessage(info: CaptureMessageInfo): boolean {

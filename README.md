@@ -134,7 +134,7 @@ Run `/supermemory-index` to have the agent explore and memorize the codebase. `/
 | 🧠 **Context injection**<br>On a session's first message, the agent silently receives your profile, all project knowledge, and (if `autoRecallEveryPrompt` is on) a semantic search over personal memories. | 🔎 **Reasoned recall**<br>Every turn, the agent is shown a directive asking it to decide whether recalling memory would help before answering. It searches via the `supermemory` tool only when it decides to; the search itself is auto-approved. |
 | 💾 **Automatic capture**<br>Completed turns are saved every `captureEveryNTurns` turns, with any remainder flushed when the session ends or OpenCode shuts down. Synthetic plugin context is excluded and `<private>` content is redacted. | 🗣️ **Keyword detection**<br>Saying "remember", "save this", "don't forget", or a custom pattern nudges the agent to save to memory. |
 | 🧭 **Codebase indexing**<br>`/supermemory-init` has the agent explore and memorize the codebase's structure, patterns, and conventions. | 🗜️ **Compaction memory**<br>On OpenCode V1, triggers summarization at 80% context capacity. On OpenCode 2, enriches the native compaction request. Both inject project memories into the summary and save the summary itself as a memory. |
-| 🔒 **Privacy**<br>Content wrapped in `<private>...</private>` is never stored. | 🔔 **Update notices**<br>Checks npm for a newer release on session start and surfaces a one-line notice. |
+| 🔒 **Privacy**<br>Content wrapped in `<private>...</private>` is never stored, and automatic capture redacts common credential-shaped values (best-effort pattern matching; explicit tool calls and recall queries are not filtered). | 🔔 **Update notices**<br>Checks npm for a newer release on session start and surfaces a one-line notice. |
 
 ```
 [SUPERMEMORY]
@@ -172,7 +172,7 @@ Completed conversations are captured automatically:
 - Every `captureEveryNTurns` completed turns, OpenCode saves the new turn batch.
 - Any remaining turns are flushed when the session is deleted or the OpenCode
   instance shuts down.
-- Synthetic plugin context is excluded and `<private>` content is redacted.
+- Synthetic plugin context is excluded, `<private>` content is redacted, and common credential-shaped values (keys, tokens, JWTs, URL credentials) are redacted on a best-effort basis before upload.
 - Stable capture IDs retain batch identity across repeated lifecycle events; they do not guarantee exactly-once processing or billing after an ambiguous response.
 
 ### Sessions without automatic memory

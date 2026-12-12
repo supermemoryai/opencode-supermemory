@@ -615,6 +615,22 @@ describe("OpenCode 2 runtime", () => {
     h.runtime.cleanup();
   });
 
+  test("redacts secrets from compaction summaries before saving", async () => {
+    const h = harness();
+    await h.runtime.register();
+    const secretSummary =
+      "Completed deploy check using key sm_a1b2c3d4e5f60718293a4b5c6d7e8f90. ".repeat(3);
+    await h.runtime.handleEvent({
+      id: "e-secret-summary",
+      type: "session.compaction.ended",
+      data: { sessionID: "s-secret", text: secretSummary, reason: "auto" },
+    });
+    expect(h.adds).toHaveLength(1);
+    expect(h.adds[0]?.content).not.toContain("sm_a1b2c3d4e5f60718293a4b5c6d7e8f90");
+    expect(h.adds[0]?.content).toContain("[REDACTED:provider_token]");
+    h.runtime.cleanup();
+  });
+
   test("reports tool-driven recall activity", async () => {
     const h = harness();
     await h.runtime.register();

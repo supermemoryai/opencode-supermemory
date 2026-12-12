@@ -5,6 +5,7 @@ import { AGENT_ENTITY_CONTEXT } from "./entity-context.js";
 import { createCompactionPrompt } from "./compaction-prompt.js";
 import { supermemoryClient } from "./client.js";
 import { log } from "./logger.js";
+import { redactCapturedContent } from "./privacy.js";
 import { CONFIG } from "../config.js";
 import type { ResolvedTags } from "./tags.js";
 
@@ -265,7 +266,7 @@ export function createCompactionHook(
 
     try {
       const result = await supermemoryClient.addMemory(
-        `[Session Summary]\n${summaryContent}`,
+        `[Session Summary]\n${redactCapturedContent(summaryContent)}`,
         tags.canonical,
         {
           type: "conversation",

@@ -11,7 +11,7 @@ import { join } from "node:path";
 
 import { getApiBaseUrl } from "../config.js";
 import { log as defaultLog } from "./logger.js";
-import { isFullyPrivate, stripPrivateContent } from "./privacy.js";
+import { isFullyPrivate, redactCapturedContent } from "./privacy.js";
 
 export const SESSION_CAPTURE_TIMEOUT_MS = 25_000;
 
@@ -200,7 +200,7 @@ function withoutPrivateTurns(messages: readonly unknown[]): unknown[] {
 }
 
 function redactPrivate(_key: string, value: unknown): unknown {
-  return typeof value === "string" ? stripPrivateContent(value) : value;
+  return typeof value === "string" ? redactCapturedContent(value) : value;
 }
 
 function hashPrefix(ids: string[], count: number): string {

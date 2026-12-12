@@ -109,6 +109,45 @@ test("private blocks are stripped and fully private turns never leave the machin
   expect(readCursor("s5", "ns_test").count).toBe(2);
 });
 
+test("v5 session capture redacts secrets in message text, tool inputs, and tool outputs", async () => {
+  const sent: Sent[] = [];
+  const messages = [
+    {
+      info: { id: "m1", role: "user" },
+      parts: [
+        {
+          type: "text",
+          text: "check key sm_a1b2c3d4e5f60718293a4b5c6d7e8f90 against staging",
+        },
+      ],
+    },
+    {
+      info: { id: "m2", role: "assistant", finish: "stop" },
+      parts: [
+        {
+          type: "tool",
+          tool: "bash",
+          state: {
+            input: {
+              command:
+                'curl -H "Authorization: Bearer v4_live_token_99887766554433221100aabb" https://api.example.com',
+            },
+            output: "OPENAI_API_KEY=sk-proj-9f8e7d6c5b4a3210fedcba9876543210",
+          },
+        },
+      ],
+    },
+  ];
+
+  expect(await capture("s6", messages, recordingWriter(sent))).toBe(true);
+  expect(sent[0]?.raw).not.toContain("sm_a1b2c3d4e5f60718293a4b5c6d7e8f90");
+  expect(sent[0]?.raw).not.toContain("v4_live_token_99887766554433221100aabb");
+  expect(sent[0]?.raw).not.toContain("sk-proj-9f8e7d6c5b4a3210fedcba9876543210");
+  expect(sent[0]?.raw).toContain("[REDACTED:provider_token]");
+  expect(sent[0]?.raw).toContain("[REDACTED:bearer_token]");
+  expect(sent[0]?.raw).toContain("[REDACTED:credential]");
+});
+
 test("process.exit waits for an in-flight capture to finish", () => {
   const sessionModule = join(import.meta.dir, "session.ts");
   const script = `
